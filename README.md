@@ -66,7 +66,7 @@ git commit -m "$(tw)"
 - When you type `.,`, TextWatcher reads that paragraph and sends it to Google's Gemini API with your own key. There is no TextWatcher server.
 - When you type a dot, it may connect to Google early to save time. That connection contains no text and no key.
 - In Terminal apps, it keeps the current command line in memory, including text you paste, so that it can correct it.
-- With a free Gemini key, Google may use what you send to improve its products, and people may review it. Don't use it on private text. See the [Gemini API terms](https://ai.google.dev/gemini-api/terms).
+- With a free Gemini key, Google may use what you send to improve its products, and people may review it. See the [Gemini API terms](https://ai.google.dev/gemini-api/terms).
 - TextWatcher ignores password fields, Apple Passwords, Keychain Access, 1Password, Bitwarden and Dashlane.
 - Your key is stored only in your Mac's Keychain. Your text and key are never written to the log.
 
