@@ -9,12 +9,16 @@ VERSION="1.4"  # Raise this before each release
 REPO="aslamanver/textwatcher"  # GitHub owner/name
 MIN_MACOS=14  # Oldest macOS that can run the app
 
-PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SOURCE="$PROJECT_DIR/TextWatcher.swift"
 ICON="$PROJECT_DIR/icon/AppIcon.icns"
 BUILD_DIR="$PROJECT_DIR/build"  # Kept after installing
 ZIP="$BUILD_DIR/TextWatcher.zip"  # For sharing
 TAP_DIR="$PROJECT_DIR/../homebrew-tap"  # The Homebrew repository, next to this one
+
+# Files that the build does not use. Changes to them need no new tests.
+# Keep this the same as paths-ignore in .github/workflows/release.yml.
+DOCS=(README.md LICENSE index.html site icon/AppIcon.png icon/demo.svg .github/FUNDING.yml)
 
 APP="/Applications/TextWatcher.app"
 BIN="$APP/Contents/MacOS/textwatcher"
@@ -30,14 +34,16 @@ DOMAIN="gui/$(id -u)"
 
 usage() {
     cat <<'EOF_USAGE'
-Usage: ./build.sh [action]
+Usage: ./scripts/build.sh [action]
 
   (no action)   Build, then install
   --build       Compile, sign and test into build/, without installing
   --install     Install what is in build/ and start it
   --package     Make build/TextWatcher.zip from the built app, for sharing
   --tag         Tag this version and push the tag. GitHub then releases it.
-  --release     Build, package and publish this version on GitHub
+                Waits for the tests on GitHub, and stops if they failed.
+  --release     Build, package and publish this version on GitHub.
+                Needs passed tests too.
   --homebrew    Update Homebrew to this version, after --release
   --restart     Restart the app, or start it if it is stopped
   --stop        Stop the app until the next restart or login
@@ -141,7 +147,7 @@ choose_certificate() {
 
 check_other() {
     [[ ! -e "$OLD_BIN" ]] || {
-        echo "The single program file is installed. Run ./build-binary.sh --uninstall first." >&2
+        echo "The single program file is installed. Run ./scripts/build-binary.sh --uninstall first." >&2
         exit 1
     }
 }
@@ -286,12 +292,12 @@ EOF_PLIST
 
 check_build() {
     [[ -d "$BUILD_DIR/TextWatcher.app" ]] || {
-        echo "Nothing is built yet. Run ./build.sh --build first." >&2
+        echo "Nothing is built yet. Run ./scripts/build.sh --build first." >&2
         exit 1
     }
 
     [[ ! "$SOURCE" -nt "$BUILD_DIR/TextWatcher.app/Contents/MacOS/textwatcher" ]] || {
-        echo "TextWatcher.swift changed after the last build. Run ./build.sh --build first." >&2
+        echo "TextWatcher.swift changed after the last build. Run ./scripts/build.sh --build first." >&2
         exit 1
     }
 }
@@ -318,16 +324,94 @@ check_pushed() {
     }
 }
 
-# Starts .github/workflows/release.yml, which builds and publishes the release.
+check_github() {
+    command -v gh >/dev/null || {
+        echo "Install the GitHub command first: brew install gh" >&2
+        exit 1
+    }
+
+    gh auth status >/dev/null 2>&1 || {
+        echo "Sign in to GitHub first: gh auth login" >&2
+        exit 1
+    }
+}
+
+# Prints "status url conclusion" of the newest test run for the same code as commit $1.
+# Only DOCS may differ. Runs for pull requests and tags do not count: a pull request
+# tests other code, and a release must not wait for itself.
+find_tests() {
+    local RUNS SHA RESULT
+    RUNS="$(gh run list --repo "$REPO" --workflow release.yml --branch main --event push --limit 50 \
+        --json headSha,status,url,conclusion --jq '.[] | "\(.headSha) \(.status) \(.url) \(.conclusion)"')" || return 1
+
+    while read -r SHA RESULT; do
+        [[ -n "$SHA" ]] || continue
+        if git -C "$PROJECT_DIR" diff --quiet "$SHA" "$1" -- . "${DOCS[@]/#/:!}" 2>/dev/null; then
+            echo "$RESULT"
+            return 0
+        fi
+    done <<< "$RUNS"
+}
+
+# A release must be code that passed the test in .github/workflows/release.yml on main.
+# Waits while it runs.
+check_tests() {
+    local HEAD FOUND STATUS URL CONCLUSION WAITING="" MISSING=0
+    HEAD="$(git -C "$PROJECT_DIR" rev-parse HEAD)"
+
+    while true; do
+        FOUND="$(find_tests "$HEAD")" || {
+            echo "Cannot read the tests on GitHub. Nothing was released." >&2
+            exit 1
+        }
+        read -r STATUS URL CONCLUSION <<< "$FOUND" || true
+        [[ "$STATUS" != completed ]] || break
+
+        if [[ -z "$STATUS" ]]; then
+            # GitHub needs a moment after a push to list the new run.
+            [[ $((MISSING += 1)) -le 6 ]] || {
+                echo "No tests on GitHub for this code. Nothing was released." >&2
+                echo "See https://github.com/$REPO/actions/workflows/release.yml" >&2
+                exit 1
+            }
+            [[ $MISSING -gt 1 ]] || echo "Looking for the tests on GitHub..."
+        elif [[ -z "$WAITING" ]]; then
+            echo "Waiting for the tests on GitHub (Ctrl+C to stop): $URL"
+            WAITING=yes
+        else
+            echo "Still waiting..."
+        fi
+        sleep 10
+    done
+
+    [[ "$CONCLUSION" == success ]] || {
+        echo "The tests on GitHub did not pass ($CONCLUSION). Nothing was released." >&2
+        echo "$URL" >&2
+        exit 1
+    }
+
+    # The code may have changed during the wait.
+    check_pushed
+    [[ "$(git -C "$PROJECT_DIR" rev-parse HEAD)" == "$HEAD" ]] || {
+        echo "There is a new commit since the tests were checked. Run this again." >&2
+        exit 1
+    }
+    echo "Tests passed: $URL"
+}
+
+# Starts the release in .github/workflows/release.yml, which builds and publishes the release.
 tag() {
     local TAG="v$VERSION" FOUND
 
+    check_github
+
     FOUND="$(git -C "$PROJECT_DIR" ls-remote origin "refs/tags/$TAG")"
     [[ -z "$FOUND" ]] || {
-        echo "$TAG is already on GitHub. Raise VERSION in build.sh, then commit and push." >&2
+        echo "$TAG is already on GitHub. Raise VERSION in scripts/build.sh, then commit and push." >&2
         exit 1
     }
     check_pushed
+    check_tests
 
     # A tag that is only on this Mac is left from a push that failed.
     if git -C "$PROJECT_DIR" rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
@@ -348,15 +432,7 @@ tag() {
 release() {
     local TAG="v$VERSION" HEAD
 
-    command -v gh >/dev/null || {
-        echo "Install the GitHub command first: brew install gh" >&2
-        exit 1
-    }
-
-    gh auth status >/dev/null 2>&1 || {
-        echo "Sign in to GitHub first: gh auth login" >&2
-        exit 1
-    }
+    check_github
 
     choose_certificate
     [[ "$SIGN_IDENTITY" != "-" ]] || {
@@ -368,9 +444,10 @@ release() {
     HEAD="$(git -C "$PROJECT_DIR" rev-parse HEAD)"
 
     if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
-        echo "$TAG is already released. Raise VERSION in build.sh, then commit and push." >&2
+        echo "$TAG is already released. Raise VERSION in scripts/build.sh, then commit and push." >&2
         exit 1
     fi
+    check_tests
 
     build
     package
@@ -396,7 +473,7 @@ homebrew() {
 
     # From the release, not from build/: people download that one.
     SHA="$(curl -fsSL "https://github.com/$REPO/releases/download/v$VERSION/TextWatcher.zip" | shasum -a 256 | cut -d' ' -f1)" || {
-        echo "v$VERSION is not released yet. Run ./build.sh --release first." >&2
+        echo "v$VERSION is not released yet. Run ./scripts/build.sh --release first." >&2
         exit 1
     }
 
@@ -441,7 +518,7 @@ install_app() {
     echo "App: $APP"
     echo "Text box: tw, or git commit -m \"\$(tw)\""
     echo "Runtime errors: $LOG_DIR/error.log"
-    echo "Other actions: ./build.sh --help"
+    echo "Other actions: ./scripts/build.sh --help"
 }
 
 start() {

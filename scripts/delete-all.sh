@@ -2,7 +2,7 @@
 # Remove TextWatcher completely, for testing a first install again:
 # the app, its permission, its log and the Gemini key.
 # Works for Homebrew, install.sh and build.sh.
-cd "$(dirname "$0")" || exit 1
+cd "$(dirname "$0")/.." || exit 1
 
 # 1. Permission (while the app is still installed)
 tccutil reset All com.textwatcher.agent

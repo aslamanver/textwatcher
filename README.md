@@ -107,7 +107,7 @@ security delete-generic-password -s com.textwatcher
 You need Xcode Command Line Tools and a code signing certificate. A free Apple Development certificate works. Set `SIGN_IDENTITY` to its name, or to `-` to build without one. macOS then asks for permission again after each build.
 
 ```bash
-./build.sh
+./scripts/build.sh
 ```
 
-`./build.sh --help` lists the other actions, such as `--stop`, `--status` and `--package`.
+`./scripts/build.sh --help` lists the other actions, such as `--stop`, `--status` and `--package`.

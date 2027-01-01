@@ -1,45 +1,85 @@
-# Publishes a release from GitHub, the same as ./build.sh --release on a Mac.
-# Push a tag that matches VERSION in build.sh, such as v1.1, or use
-# Actions > Release > Run workflow, which also creates the tag.
+# Test: every push to main and every pull request builds the app and runs its self-test.
 #
-# Needs two repository secrets:
+# Release: publishes from GitHub, the same as ./scripts/build.sh --release on a Mac.
+# Push a tag that matches VERSION in scripts/build.sh, such as v1.1, or use
+# Actions > Test and release > Run workflow, which also creates the tag.
+# It publishes only code that passed the test on main.
+#
+# The release needs two repository secrets:
 #   CERTIFICATE           the signing certificate and its key, a .p12 file as base64 text
 #   CERTIFICATE_PASSWORD  the password of that .p12 file
 # And one for Homebrew. Without it, the release works but Homebrew is not updated:
 #   TAP_KEY               the private deploy key of aslamanver/homebrew-tap
-name: Release
+name: Test and release
 
 on:
   push:
+    branches: [main]
     tags: ["v*"]
+    # Files that the build does not use. GitHub ignores this list for tags.
+    # Keep both lists here and DOCS in scripts/build.sh the same.
+    paths-ignore:
+      - README.md
+      - LICENSE
+      - index.html
+      - site/**
+      - icon/AppIcon.png
+      - icon/demo.svg
+      - .github/FUNDING.yml
+  pull_request:
+    paths-ignore:
+      - README.md
+      - LICENSE
+      - index.html
+      - site/**
+      - icon/AppIcon.png
+      - icon/demo.svg
+      - .github/FUNDING.yml
   workflow_dispatch:
 
-permissions:
-  contents: write
-
-concurrency: release
-
 jobs:
-  release:
+  test:
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: macos-26
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      # Without a certificate: pull requests cannot use the secrets.
+      - name: Build and self-test
+        env:
+          SIGN_IDENTITY: "-"
+        run: ./scripts/build.sh --build
+
+  release:
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+    runs-on: macos-26
+    concurrency: release
+    permissions:
+      contents: write
+      actions: read  # To see the result of the test
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0  # build.sh compares this code with the last tested code
 
       - name: Check the version
         id: check
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="v$(sed -n 's/^VERSION="\([^"]*\)".*/\1/p' build.sh)"
+          TAG="v$(sed -n 's/^VERSION="\([^"]*\)".*/\1/p' scripts/build.sh)"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           [[ "$GITHUB_EVENT_NAME" == push ]] || exit 0
 
           [[ "$GITHUB_REF_NAME" == "$TAG" ]] || {
-            echo "The tag is $GITHUB_REF_NAME, but VERSION in build.sh makes it $TAG." >&2
+            echo "The tag is $GITHUB_REF_NAME, but VERSION in scripts/build.sh makes it $TAG." >&2
             exit 1
           }
-          # ./build.sh --release on a Mac creates the tag too. Nothing is left to do then.
+          # ./scripts/build.sh --release on a Mac creates the tag too. Nothing is left to do then.
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             echo "$TAG is already released."
             echo "skip=true" >> "$GITHUB_OUTPUT"
@@ -75,7 +115,7 @@ jobs:
         if: steps.check.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: ./build.sh --release
+        run: ./scripts/build.sh --release
 
       # Also after a release made on a Mac. To repeat it, re-run the failed job.
       - name: Update Homebrew

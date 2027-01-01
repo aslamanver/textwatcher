@@ -8,7 +8,7 @@ AGENT="com.textwatcher.binary"  # Its login item. Not the same as in TextWatcher
 SUBSYSTEM="com.textwatcher"
 MIN_MACOS=14  # Oldest macOS that can run the app
 
-PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SOURCE="$PROJECT_DIR/TextWatcher.swift"
 BUILD_DIR="$PROJECT_DIR/build"  # Kept after installing
 
@@ -25,7 +25,7 @@ DOMAIN="gui/$(id -u)"
 
 usage() {
     cat <<'EOF_USAGE'
-Usage: ./build-binary.sh [action]
+Usage: ./scripts/build-binary.sh [action]
 
   (no action)   Build, then install
   --build       Compile, sign and test into build/, without installing
@@ -132,7 +132,7 @@ choose_certificate() {
 
 check_other() {
     [[ ! -e "$APP" ]] || {
-        echo "TextWatcher.app is installed. Run ./build.sh --uninstall first." >&2
+        echo "TextWatcher.app is installed. Run ./scripts/build.sh --uninstall first." >&2
         exit 1
     }
 }
@@ -225,12 +225,12 @@ install_app() {
     check_other
 
     [[ -f "$BUILD_DIR/textwatcher" ]] || {
-        echo "Nothing to install. Run ./build-binary.sh --build first." >&2
+        echo "Nothing to install. Run ./scripts/build-binary.sh --build first." >&2
         exit 1
     }
 
     [[ ! "$SOURCE" -nt "$BUILD_DIR/textwatcher" ]] || {
-        echo "TextWatcher.swift changed after the last build. Run ./build-binary.sh --build first." >&2
+        echo "TextWatcher.swift changed after the last build. Run ./scripts/build-binary.sh --build first." >&2
         exit 1
     }
 
@@ -262,7 +262,7 @@ install_app() {
     echo "Executable: $BIN"
     echo "Text box: tw, or git commit -m \"\$(tw)\""
     echo "Runtime errors: $LOG_DIR/error.log"
-    echo "Other actions: ./build-binary.sh --help"
+    echo "Other actions: ./scripts/build-binary.sh --help"
 }
 
 start() {
