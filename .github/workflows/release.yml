@@ -1,6 +1,6 @@
 # Test: every push to main and every pull request builds the app and runs its self-test.
 #
-# Release: publishes from GitHub, the same as ./scripts/build.sh --release on a Mac.
+# Release: publishes from GitHub, the same as ./scripts/release.sh --release on a Mac.
 # Push a tag that matches VERSION in scripts/build.sh, such as v1.1, or use
 # Actions > Test and release > Run workflow, which also creates the tag.
 # It publishes only code that passed the test on main.
@@ -17,7 +17,7 @@ on:
     branches: [main]
     tags: ["v*"]
     # Files that the build does not use. GitHub ignores this list for tags.
-    # Keep both lists here and DOCS in scripts/build.sh the same.
+    # Keep both lists here and DOCS in scripts/release.sh the same.
     paths-ignore:
       - README.md
       - LICENSE
@@ -64,7 +64,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0  # build.sh compares this code with the last tested code
+          fetch-depth: 0  # release.sh compares this code with the last tested code
 
       - name: Check the version
         id: check
@@ -79,7 +79,7 @@ jobs:
             echo "The tag is $GITHUB_REF_NAME, but VERSION in scripts/build.sh makes it $TAG." >&2
             exit 1
           }
-          # ./scripts/build.sh --release on a Mac creates the tag too. Nothing is left to do then.
+          # ./scripts/release.sh --release on a Mac creates the tag too. Nothing is left to do then.
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             echo "$TAG is already released."
             echo "skip=true" >> "$GITHUB_OUTPUT"
@@ -115,7 +115,7 @@ jobs:
         if: steps.check.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: ./scripts/build.sh --release
+        run: ./scripts/release.sh --release
 
       # Also after a release made on a Mac. To repeat it, re-run the failed job.
       - name: Update Homebrew
