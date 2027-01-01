@@ -1187,6 +1187,12 @@ func setRange(_ field: AXUIElement, _ range: CFRange) -> Bool {
     value) == .success
 }
 
+// Whether the field is a web page inside a native app. Web pages accept a direct text swap
+// but ignore it, so the correction must be typed there. Native fields have no class list.
+func isWebField(_ field: AXUIElement) -> Bool {
+  readAX(field, "AXDOMClassList") != nil
+}
+
 // The page in the field's window. Only its site and path are used, and only on this Mac.
 func pageURL(_ field: AXUIElement) -> URL? {
   func url(_ element: AXUIElement, _ key: String) -> URL? {
@@ -2083,12 +2089,12 @@ final class TextWatcher {
     let original = wraps?.paragraph ?? line + marker
     let widthToEdit = original.utf16.count
     let range = CFRange(location: caret.location - widthToEdit, length: widthToEdit)
+    let embedded = engine == .native && isWebField(field)
     let settle = [.chromium, .safari].contains(engine)
-      ? browserWait(page, safari: engine == .safari) : 8
+      ? browserWait(page, safari: engine == .safari) : embedded ? browserWait(nil) : 8
     let edit = Edit(
       field: field, pid: pid, token: token, range: range, original: original,
-      // Web pages in Safari accept a selection but ignore a direct text swap.
-      useKeyboard: [.electron, .chromium, .safari].contains(engine),
+      useKeyboard: embedded || [.electron, .chromium, .safari].contains(engine),
       settle: settle,
       // Google Docs in Safari deletes the selection but drops longer pieces.
       perEvent: engine == .safari && settle > 25 ? 1 : 20,
