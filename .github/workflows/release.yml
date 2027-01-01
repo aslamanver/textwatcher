@@ -1,4 +1,5 @@
-# Test: every push to main and every pull request builds the app and runs its self-test.
+# Test: every push to main and every pull request builds the app and runs its self-test,
+# on Apple silicon and Intel Macs. All of them must pass before a release.
 #
 # Release: publishes from GitHub, the same as ./scripts/release.sh --release on a Mac.
 # Push a tag that matches VERSION in scripts/build.sh, such as v1.1, or use
@@ -40,7 +41,11 @@ on:
 jobs:
   test:
     if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main' && github.event_name == 'push'
-    runs-on: macos-26
+    strategy:
+      fail-fast: false  # Show the result of every Mac
+      matrix:
+        os: [macos-26, macos-26-intel, macos-15]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     permissions:
       contents: read
